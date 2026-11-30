@@ -144,11 +144,8 @@ def summary_anomalies(s: dict, *, now: datetime) -> list[str]:
         out.append(f"combined rolling 24h quota at "
                    f"{round(roll_used * 100 / roll_cap)}% "
                    f"({roll_used}/{roll_cap})")
-    for prov, u in usage:
-        cap, used = u.get("month_quota"), u.get("month") or 0
-        if cap and used >= cap * QUOTA_WARN_PCT / 100:
-            out.append(f"{prov} month quota at {round(used * 100 / cap)}% "
-                       f"({used}/{cap})")
+    # Monthly caps are deliberately not warned about (Jakub, 2026-11-30): the
+    # hard block in mail.maybe_quota_alert and the deferral line below cover it.
 
     #    A deferral is not a "nearing the cap" warning — it is the cap already
     #    having cost someone a notification, so it is reported whatever the
