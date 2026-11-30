@@ -338,14 +338,11 @@ def test_anomaly_quota_falls_back_to_today_when_rolling_is_absent():
     assert any("combined rolling 24h quota at 95% (190/200)" in x for x in a)
 
 
-def test_anomaly_month_quota_stays_per_provider():
-    """Monthly caps are hard per-account walls — no failover borrows against
-    them, so they are graded one provider at a time."""
+def test_month_quota_is_not_an_anomaly():
     a = summary_anomalies(_summary_stats(email_usage={
-        "mailjet": {"month": 5400, "today": 10, "month_quota": 6000, "day_quota": 200},
-        "brevo": {"month": 0, "today": 0, "month_quota": 9000, "day_quota": 300},
+        "mailjet": {"month": 5900, "today": 10, "month_quota": 6000, "day_quota": 200},
     }), now=NOW)
-    assert any("mailjet month quota at 90% (5400/6000)" in x for x in a)
+    assert not any("month quota" in x for x in a)
 
 
 def test_anomaly_signup_spike():
