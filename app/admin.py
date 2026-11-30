@@ -119,9 +119,8 @@ def summary_anomalies(s: dict, *, now: datetime) -> list[str]:
     #    Daily is graded on the COMBINED pool, for the same reason the alert is:
     #    Mailjet-first routing only spills down the chain once Mailjet is
     #    exhausted, so "mailjet today 98%" fires on any busy day while the pool
-    #    still has a third of its capacity free. Monthly stays per-provider —
-    #    those caps are hard, per-account walls that no failover can borrow
-    #    against.
+    #    still has a third of its capacity free. Monthly caps are not graded
+    #    here at all (see below).
     #    Graded on the ROLLING 24h window, not the UTC-day counters, because
     #    that is what mail._send_batch actually gates on. The two diverge, and
     #    the divergence is worst exactly when it matters: just after UTC
@@ -144,8 +143,8 @@ def summary_anomalies(s: dict, *, now: datetime) -> list[str]:
         out.append(f"combined rolling 24h quota at "
                    f"{round(roll_used * 100 / roll_cap)}% "
                    f"({roll_used}/{roll_cap})")
-    # Monthly caps are deliberately not warned about (Jakub, 2026-11-30): the
-    # hard block in mail.maybe_quota_alert and the deferral line below cover it.
+    # Monthly caps are deliberately not warned about (Jakub, 2026-11-30): a
+    # monthly wall only surfaces through the deferral line below.
 
     #    A deferral is not a "nearing the cap" warning — it is the cap already
     #    having cost someone a notification, so it is reported whatever the
