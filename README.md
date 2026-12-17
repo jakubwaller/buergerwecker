@@ -4,6 +4,10 @@ Free email notifications for free Amt appointments in German cities.
 
 **Live: [buergerwecker.de](https://buergerwecker.de)**
 
+**Apps:** [iPhone (App Store)](https://apps.apple.com/app/id6819977614) ·
+[Android (Google Play)](https://play.google.com/store/apps/details?id=de.buergerwecker.app)
+— push notifications instead of mail.
+
 **Covered cities (31):** Augsburg, Bochum, Bonn, Bottrop, Braunschweig,
 Darmstadt, Dresden, Düsseldorf, Essen, Hagen, Ingolstadt, Kaiserslautern, Kassel,
 Kiel, Leipzig, Ludwigshafen, Lübeck, Mainz, Moers, Mönchengladbach,
