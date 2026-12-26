@@ -5,8 +5,9 @@ description: Check a Bürgerwecker change by running the web app locally with ma
 
 `pytest -m "not live"` and `ruff check .` say the code is consistent. This says the change works.
 
-1. Start the web app from the repo root on a throwaway database. The dead proxy is what stops mail: confirming a sign-up
-   sends one from the web process. Set both spellings, because lower case wins.
+1. Start the web app from the repo root on a throwaway database. The web process sends mail itself (after a confirmation,
+   and from the contact form), so two things cut it off: the dead proxy stops the provider APIs (set both spellings, lower
+   case wins), and `unset` stops the SMTP fallback, which ignores proxies.
 
    ```bash
    (
@@ -17,10 +18,14 @@ description: Check a Bürgerwecker change by running the web app locally with ma
      https_proxy=http://127.0.0.1:9 http_proxy=http://127.0.0.1:9 no_proxy=127.0.0.1
      HTTPS_PROXY=$https_proxy HTTP_PROXY=$http_proxy NO_PROXY=$no_proxy
      set +a
+     unset OPS_SMTP_HOST OPS_SMTP_PASSWORD
      python -c "import os; from app.db import connect, init_schema; init_schema(connect(os.environ['DB_PATH']))"
      exec gunicorn -w 1 -b 127.0.0.1:$PORT 'app.web:create_app()'
-   )                                                        # in the background
+   )
    ```
+
+   Run it in the background and wait for `Listening at:` in its log. If the port was taken, you would test someone else's
+   server.
 
 2. For a bug fix, reproduce the bug on `origin/main` first. A check that never failed proves nothing.
 3. Walk the whole sign-up in a headless browser at 390 px and 1280 px: `/leipzig`, pick an Anliegen, sign up as
