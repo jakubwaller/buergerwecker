@@ -1122,9 +1122,15 @@ old office id 12 to Bürgeramt Halberg) is applied once; rerunning it, edited or
 city. A subscription that picked Halberg after the deploy and before the run would be moved to
 BAM!. Edits keep `created_at`, so such rows are found by comparing with a snapshot.
 
-1. **Right before merging**, take the snapshot (ids and filters only):
+The snapshot is exact only if nobody can sign up or edit between it and the deploy, so the web
+app is down for that time.
+
+1. **Right before merging**, stop the web app and take the snapshot (ids and filters only). The
+   deploy's `up -d` starts it again; if the deploy fails, run `docker compose start web` yourself
+   and start over from here next time.
 
 ```bash
+ssh vps 'cd ~/buergerwecker && docker compose stop web'
 ssh vps 'docker exec -i buergerwecker-poller-1 python' <<'PY'
 import json, sqlite3
 db = sqlite3.connect("file:/data/app.db?mode=ro", uri=True)
@@ -1143,18 +1149,24 @@ before = json.load(open("/data/saarbruecken-before.json"))
 def has12(filters):
     return "12" in json.loads(filters)["locations"]
 keep = {}
-for i, f, created in db.execute("SELECT id, filters_json, created_at FROM subscriptions "
-                                "WHERE city='saarbruecken' AND deleted_at IS NULL"):
+for i, f in db.execute("SELECT id, filters_json FROM subscriptions "
+                       "WHERE city='saarbruecken' AND deleted_at IS NULL"):
     if has12(f) and not (str(i) in before and has12(before[str(i)])):
         keep[i] = f
-        print(i, "edit" if str(i) in before else "new, created " + created)
+        print(i, "edit" if str(i) in before else "new")
 json.dump(keep, open("/data/saarbruecken-halberg.json", "w"))
 PY
 ```
 
-   A "new" row created before the deploy finished is a BAM! sign-up: delete it from the file.
+3. Dry run, check that the table has a `saarbruecken` row with `unknown` 0, then apply:
 
-3. Dry run, then `--apply` (commands above).
+```bash
+ssh vps 'cd ~/buergerwecker && docker compose run --rm poller \
+    python scripts/remap_catalog_ids.py scripts/catalog_remap_2027-01-02.json --db /data/app.db'
+ssh vps 'cd ~/buergerwecker && docker compose run --rm poller \
+    python scripts/remap_catalog_ids.py scripts/catalog_remap_2027-01-02.json --db /data/app.db --apply'
+```
+
 4. Put the saved rows back as their owners wrote them, then delete both files:
 
 ```bash
