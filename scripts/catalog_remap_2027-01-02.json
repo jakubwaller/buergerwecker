@@ -119,7 +119,7 @@
     }
   },
   "saarbruecken": {
-    "once": true,
+    "once": "2027-01-02",
     "services": {},
     "locations": {
       "5": "10",

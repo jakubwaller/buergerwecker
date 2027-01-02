@@ -91,7 +91,7 @@ def test_a_map_that_would_remap_its_own_output_is_refused(db):
 
 
 def test_a_once_map_moves_a_reused_id_and_never_runs_twice(db):
-    chain = {"hagen": {"once": True, "services": {},
+    chain = {"hagen": {"once": "2027-01-02", "services": {},
                        "locations": {"7": "12", "12": "9"}}}
     sid = _sub(db, ["5595"], ["7"])
     other = _sub(db, ["5595"], ["12"], email="b@example.com")
@@ -100,6 +100,9 @@ def test_a_once_map_moves_a_reused_id_and_never_runs_twice(db):
     assert remap(db, chain, apply=True)["hagen"]["changed"] == 0
     assert _f(db, sid).locations == ["12"]
     assert _f(db, other).locations == ["9"]
+    chain["hagen"]["services"] = {"1": "2"}            # an edited entry stays applied
+    assert remap(db, chain, apply=True)["hagen"]["changed"] == 0
+    assert _f(db, sid).locations == ["12"]
 
 
 def test_the_committed_map_is_accepted(db):

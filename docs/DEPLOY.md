@@ -1117,18 +1117,56 @@ ssh vps 'cd ~/buergerwecker && docker compose run --rm poller \
 
 One transaction, waits out the poller's write lock, idempotent: a rerun reports `changed 0`.
 
-A map entry with `"once": true` (Saarbrücken in `catalog_remap_2027-01-02.json`: the city gave
-BAM!'s old office id 12 to Bürgeramt Halberg) is applied at most once. Run it as soon as the
-Deploy run is green: a sign-up that picked Halberg between the deploy and the run would be moved
-to BAM!. The dry run lists nothing per row, so check for such sign-ups before `--apply`; any row
-here that is newer than the deploy must be set back to 12 afterwards:
+A map entry with `"once"` (Saarbrücken in `catalog_remap_2027-01-02.json`: the city gave BAM!'s
+old office id 12 to Bürgeramt Halberg) is applied once; rerunning it, edited or not, skips the
+city. A subscription that picked Halberg after the deploy and before the run would be moved to
+BAM!. Edits keep `created_at`, so such rows are found by comparing with a snapshot.
+
+1. **Right before merging**, take the snapshot (ids and filters only):
 
 ```bash
 ssh vps 'docker exec -i buergerwecker-poller-1 python' <<'PY'
-import sqlite3
-q = """SELECT id, created_at FROM subscriptions WHERE city='saarbruecken'
-       AND deleted_at IS NULL AND filters_json LIKE '%"locations": [%"12"%'"""
-print(sqlite3.connect("file:/data/app.db?mode=ro", uri=True).execute(q).fetchall())
+import json, sqlite3
+db = sqlite3.connect("file:/data/app.db?mode=ro", uri=True)
+json.dump(dict(db.execute("SELECT id, filters_json FROM subscriptions WHERE city='saarbruecken'")),
+          open("/data/saarbruecken-before.json", "w"))
+PY
+```
+
+2. As soon as the Deploy run is green, save the rows that hold 12 now and did not in the snapshot:
+
+```bash
+ssh vps 'docker exec -i buergerwecker-poller-1 python' <<'PY'
+import json, sqlite3
+db = sqlite3.connect("file:/data/app.db?mode=ro", uri=True)
+before = json.load(open("/data/saarbruecken-before.json"))
+def has12(filters):
+    return "12" in json.loads(filters)["locations"]
+keep = {}
+for i, f, created in db.execute("SELECT id, filters_json, created_at FROM subscriptions "
+                                "WHERE city='saarbruecken' AND deleted_at IS NULL"):
+    if has12(f) and not (str(i) in before and has12(before[str(i)])):
+        keep[i] = f
+        print(i, "edit" if str(i) in before else "new, created " + created)
+json.dump(keep, open("/data/saarbruecken-halberg.json", "w"))
+PY
+```
+
+   A "new" row created before the deploy finished is a BAM! sign-up: delete it from the file.
+
+3. Dry run, then `--apply` (commands above).
+4. Put the saved rows back as their owners wrote them, then delete both files:
+
+```bash
+ssh vps 'docker exec -i buergerwecker-poller-1 python' <<'PY'
+import json, os, sqlite3
+db = sqlite3.connect("file:/data/app.db?mode=rw", uri=True, timeout=30)
+with db:
+    for i, f in json.load(open("/data/saarbruecken-halberg.json")).items():
+        db.execute("UPDATE subscriptions SET filters_json=? WHERE id=?", (f, int(i)))
+        print("restored", i)
+os.remove("/data/saarbruecken-before.json")
+os.remove("/data/saarbruecken-halberg.json")
 PY
 ```
 

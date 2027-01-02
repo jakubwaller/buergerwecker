@@ -11,8 +11,10 @@ new}}}`, built by matching names between the old catalog and the live site and
 committed next to this script (`catalog_remap_2026-10-10.json`). Within each
 city and namespace no new id may also be an old one, or a second run would
 remap again; the script refuses such a map. A tenant that reused an old id for
-something else needs exactly that, so its entry says `"once": true`: the apply
-leaves a mark in the `meta` table and later runs skip the city. Run such a map
+something else needs exactly that, so its entry says `"once": "<date>"`: the
+apply leaves a mark named after the city and that string in the `meta` table and
+later runs skip the city, however the entry was edited since (a later fix needs
+its own map and its own string). Run such a map
 right after the deploy (docs/DEPLOY.md): a sign-up that picked the reused id
 under its new meaning before the run is moved too.
 
@@ -38,7 +40,6 @@ from __future__ import annotations
 
 import argparse
 import dataclasses
-import hashlib
 import json
 import pathlib
 import sqlite3
@@ -60,7 +61,9 @@ def _catalog_ids(city: str, name: str) -> set[str]:
 
 def _check(mapping: dict) -> None:
     for city, m in mapping.items():
-        if m.get("once"):
+        if "once" in m:
+            if not isinstance(m["once"], str) or not m["once"]:
+                raise ValueError(f'{city}: "once" must be a name such as the map\'s date')
             continue
         for ns in ("services", "locations"):
             clash = set(m[ns]) & set(m[ns].values())
@@ -80,9 +83,8 @@ def remap(conn: sqlite3.Connection, mapping: dict, *, apply: bool) -> dict:
             known_loc = set(loc) | set(loc.values()) | _catalog_ids(city, "locations.json")
             st = stats[city] = {"scanned": 0, "changed": 0, "unknown": 0}
             mark = None
-            if m.get("once"):
-                digest = hashlib.sha256(json.dumps(m, sort_keys=True).encode())
-                mark = f"remap:{city}:{digest.hexdigest()[:16]}"
+            if "once" in m:
+                mark = f"remap:{city}:{m['once']}"
                 if conn.execute("SELECT 1 FROM meta WHERE key=?", (mark,)).fetchone():
                     continue
             rows = conn.execute(
