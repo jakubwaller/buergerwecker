@@ -689,3 +689,11 @@ def test_sync_tevis_failed_probe_gives_no_live_ids(tmp_tevis_root):
     result = catalog_sync.sync_city("kiel", http, alert_fn=lambda **kw: None,
                                     catalog_root=tmp_tevis_root, write=False)
     assert "error" not in result and "live_ids" not in result
+
+
+def test_a_reused_id_does_not_take_over_its_old_name():
+    """Saarbrücken gave one office's old id to another: both must survive."""
+    from app.catalog_sync import _keep_catalog_names
+    current = {"Amt A": "7", "Amt B (kurz)": "12"}
+    live = {"Amt A": "12", "Amt B (kurz)": "9"}
+    assert _keep_catalog_names(current, live) == live

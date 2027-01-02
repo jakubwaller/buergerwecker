@@ -10,13 +10,18 @@ the new ids to the sign-up form; this script carries the subscriptions over.
 new}}}`, built by matching names between the old catalog and the live site and
 committed next to this script (`catalog_remap_2026-10-10.json`). Within each
 city and namespace no new id may also be an old one, or a second run would
-remap again; the script refuses such a map.
+remap again; the script refuses such a map. A tenant that reused an old id for
+something else needs exactly that, so its entry says `"once": true`: the apply
+leaves a mark in the `meta` table and later runs skip the city. Run such a map
+right after the deploy (docs/DEPLOY.md): a sign-up that picked the reused id
+under its new meaning before the run is moved too.
 
 For every not-deleted subscription in a mapped city, mail and app rows alike,
 ids that are keys in the map are replaced, anything else is left as it is
 (`"all"` locations stay `"all"`). Only changed rows are written, all in one
 transaction. Ids in neither the map's keys nor its values are counted under
-`unknown`: they were already dead before the renumbering, or the map missed
+`unknown` unless the city's current catalog has them (unchanged ids are not in
+the map): they were already dead before the renumbering, or the map missed
 one. Investigate a non-zero count before applying.
 
 Dry run by default; `--apply` writes. Idempotent: a second run changes nothing.
@@ -33,6 +38,7 @@ from __future__ import annotations
 
 import argparse
 import dataclasses
+import hashlib
 import json
 import pathlib
 import sqlite3
@@ -45,9 +51,17 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 
 from app.models import Filter  # noqa: E402
 
+CATALOG = pathlib.Path(__file__).resolve().parents[1] / "catalog"
+
+
+def _catalog_ids(city: str, name: str) -> set[str]:
+    return set(json.loads((CATALOG / city / name).read_text()).values())
+
 
 def _check(mapping: dict) -> None:
     for city, m in mapping.items():
+        if m.get("once"):
+            continue
         for ns in ("services", "locations"):
             clash = set(m[ns]) & set(m[ns].values())
             if clash:
@@ -62,8 +76,15 @@ def remap(conn: sqlite3.Connection, mapping: dict, *, apply: bool) -> dict:
     try:
         for city, m in mapping.items():
             svc, loc = m["services"], m["locations"]
-            known_svc, known_loc = set(svc) | set(svc.values()), set(loc) | set(loc.values())
+            known_svc = set(svc) | set(svc.values()) | _catalog_ids(city, "appointment_type.json")
+            known_loc = set(loc) | set(loc.values()) | _catalog_ids(city, "locations.json")
             st = stats[city] = {"scanned": 0, "changed": 0, "unknown": 0}
+            mark = None
+            if m.get("once"):
+                digest = hashlib.sha256(json.dumps(m, sort_keys=True).encode())
+                mark = f"remap:{city}:{digest.hexdigest()[:16]}"
+                if conn.execute("SELECT 1 FROM meta WHERE key=?", (mark,)).fetchone():
+                    continue
             rows = conn.execute(
                 "SELECT id, filters_json FROM subscriptions "
                 "WHERE city=? AND deleted_at IS NULL", (city,)).fetchall()
@@ -87,6 +108,9 @@ def remap(conn: sqlite3.Connection, mapping: dict, *, apply: bool) -> dict:
                 if apply:
                     conn.execute("UPDATE subscriptions SET filters_json=? WHERE id=?",
                                  (new.to_json(), sub_id))
+            if mark and apply:
+                conn.execute("INSERT INTO meta (key, value) VALUES (?, 'applied')",
+                             (mark,))
         conn.execute("COMMIT")
     except BaseException:
         conn.execute("ROLLBACK")

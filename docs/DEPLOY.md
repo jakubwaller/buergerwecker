@@ -1117,6 +1117,21 @@ ssh vps 'cd ~/buergerwecker && docker compose run --rm poller \
 
 One transaction, waits out the poller's write lock, idempotent: a rerun reports `changed 0`.
 
+A map entry with `"once": true` (Saarbrücken in `catalog_remap_2027-01-02.json`: the city gave
+BAM!'s old office id 12 to Bürgeramt Halberg) is applied at most once. Run it as soon as the
+Deploy run is green: a sign-up that picked Halberg between the deploy and the run would be moved
+to BAM!. The dry run lists nothing per row, so check for such sign-ups before `--apply`; any row
+here that is newer than the deploy must be set back to 12 afterwards:
+
+```bash
+ssh vps 'docker exec -i buergerwecker-poller-1 python' <<'PY'
+import sqlite3
+q = """SELECT id, created_at FROM subscriptions WHERE city='saarbruecken'
+       AND deleted_at IS NULL AND filters_json LIKE '%"locations": [%"12"%'"""
+print(sqlite3.connect("file:/data/app.db?mode=ro", uri=True).execute(q).fetchall())
+PY
+```
+
 ## Load testing
 
 `scripts/loadtest.py` measures sign-up write contention and `run_cycle` time at
