@@ -90,9 +90,39 @@ def test_a_map_that_would_remap_its_own_output_is_refused(db):
               apply=True)
 
 
+def test_a_once_map_moves_a_reused_id_and_never_runs_twice(db):
+    chain = {"hagen": {"once": "2027-01-02", "services": {},
+                       "locations": {"7": "12", "12": "9"}}}
+    sid = _sub(db, ["5595"], ["7"])
+    other = _sub(db, ["5595"], ["12"], email="b@example.com")
+    remap(db, chain, apply=False)                      # a dry run leaves no mark
+    assert remap(db, chain, apply=True)["hagen"]["changed"] == 2
+    assert remap(db, chain, apply=True)["hagen"]["changed"] == 0
+    assert _f(db, sid).locations == ["12"]
+    assert _f(db, other).locations == ["9"]
+    chain["hagen"]["services"] = {"1": "2"}            # an edited entry stays applied
+    assert remap(db, chain, apply=True)["hagen"]["changed"] == 0
+    assert _f(db, sid).locations == ["12"]
+
+
 def test_the_committed_map_is_accepted(db):
     path = (pathlib.Path(__file__).resolve().parents[1] / "scripts"
             / "catalog_remap_2026-10-10.json")
     stats = remap(db, json.loads(path.read_text()), apply=False)
     assert set(stats) == {"hagen", "dresden", "duesseldorf", "kassel",
                           "moenchengladbach"}
+
+
+def test_the_2027_01_02_map_is_accepted(db):
+    path = (pathlib.Path(__file__).resolve().parents[1] / "scripts"
+            / "catalog_remap_2027-01-02.json")
+    stats = remap(db, json.loads(path.read_text()), apply=False)
+    assert set(stats) == {"augsburg", "bottrop", "duesseldorf", "neuss",
+                          "nuernberg", "remscheid", "saarbruecken"}
+
+
+def test_an_unchanged_id_the_map_does_not_list_is_not_unknown(db):
+    _sub(db, ["46"], ["9"], city="saarbruecken")
+    st = remap(db, {"saarbruecken": {"services": {}, "locations": {"5": "10"}}},
+               apply=False)
+    assert st["saarbruecken"]["unknown"] == 0

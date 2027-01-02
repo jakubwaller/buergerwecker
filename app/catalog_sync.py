@@ -360,7 +360,15 @@ def _keep_catalog_names(current: dict[str, str],
     """Rebuild `live` (name→id) preferring the catalog's display name for ids
     the catalog already knows."""
     cur_by_id = {i: n for n, i in current.items()}
-    return dict(sorted((cur_by_id.get(i, n), i) for n, i in live.items()))
+    out = {}
+    for name, i in live.items():
+        kept = cur_by_id.get(i, name)
+        # A reused id: the site now has that name under another id, and keeping
+        # it here would collapse the two entries into one.
+        if live.get(kept, i) != i:
+            kept = name
+        out[kept] = i
+    return dict(sorted(out.items()))
 
 
 def _write_service_map_if_changed(city_dir: Path,

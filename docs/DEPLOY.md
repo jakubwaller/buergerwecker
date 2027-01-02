@@ -1117,6 +1117,71 @@ ssh vps 'cd ~/buergerwecker && docker compose run --rm poller \
 
 One transaction, waits out the poller's write lock, idempotent: a rerun reports `changed 0`.
 
+A map entry with `"once"` (Saarbrücken in `catalog_remap_2027-01-02.json`: the city gave BAM!'s
+old office id 12 to Bürgeramt Halberg) is applied once; rerunning it, edited or not, skips the
+city. A subscription that picked Halberg after the deploy and before the run would be moved to
+BAM!. Edits keep `created_at`, so such rows are found by comparing with a snapshot.
+
+The snapshot is exact only if nobody can sign up or edit between it and the deploy, so the web
+app is down for that time.
+
+1. **Right before merging**, stop the web app and take the snapshot (ids and filters only). The
+   deploy's `up -d` starts it again; if the deploy fails, run `docker compose start web` yourself
+   and start over from here next time.
+
+```bash
+ssh vps 'cd ~/buergerwecker && docker compose stop web'
+ssh vps 'docker exec -i buergerwecker-poller-1 python' <<'PY'
+import json, sqlite3
+db = sqlite3.connect("file:/data/app.db?mode=ro", uri=True)
+json.dump(dict(db.execute("SELECT id, filters_json FROM subscriptions WHERE city='saarbruecken'")),
+          open("/data/saarbruecken-before.json", "w"))
+PY
+```
+
+2. As soon as the Deploy run is green, save the rows that hold 12 now and did not in the snapshot:
+
+```bash
+ssh vps 'docker exec -i buergerwecker-poller-1 python' <<'PY'
+import json, sqlite3
+db = sqlite3.connect("file:/data/app.db?mode=ro", uri=True)
+before = json.load(open("/data/saarbruecken-before.json"))
+def has12(filters):
+    return "12" in json.loads(filters)["locations"]
+keep = {}
+for i, f in db.execute("SELECT id, filters_json FROM subscriptions "
+                       "WHERE city='saarbruecken' AND deleted_at IS NULL"):
+    if has12(f) and not (str(i) in before and has12(before[str(i)])):
+        keep[i] = f
+        print(i, "edit" if str(i) in before else "new")
+json.dump(keep, open("/data/saarbruecken-halberg.json", "w"))
+PY
+```
+
+3. Dry run, check that the table has a `saarbruecken` row with `unknown` 0, then apply:
+
+```bash
+ssh vps 'cd ~/buergerwecker && docker compose run --rm poller \
+    python scripts/remap_catalog_ids.py scripts/catalog_remap_2027-01-02.json --db /data/app.db'
+ssh vps 'cd ~/buergerwecker && docker compose run --rm poller \
+    python scripts/remap_catalog_ids.py scripts/catalog_remap_2027-01-02.json --db /data/app.db --apply'
+```
+
+4. Put the saved rows back as their owners wrote them, then delete both files:
+
+```bash
+ssh vps 'docker exec -i buergerwecker-poller-1 python' <<'PY'
+import json, os, sqlite3
+db = sqlite3.connect("file:/data/app.db?mode=rw", uri=True, timeout=30)
+with db:
+    for i, f in json.load(open("/data/saarbruecken-halberg.json")).items():
+        db.execute("UPDATE subscriptions SET filters_json=? WHERE id=?", (f, int(i)))
+        print("restored", i)
+os.remove("/data/saarbruecken-before.json")
+os.remove("/data/saarbruecken-halberg.json")
+PY
+```
+
 ## Load testing
 
 `scripts/loadtest.py` measures sign-up write contention and `run_cycle` time at

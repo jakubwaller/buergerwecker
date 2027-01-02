@@ -5,7 +5,7 @@
   "mdt": 66,
   "poll_interval_seconds": 120,
   "exclude_services": [
-    "402",
-    "403"
+    "570",
+    "571"
   ]
 }
